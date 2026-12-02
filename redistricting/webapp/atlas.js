@@ -44,7 +44,7 @@ function paintCurrent(features,fit){
     onEachFeature:(feature,layer)=>{
       const result=officialFirstRoundFor(feature.properties),winner=ELECTION.byCode.get(String(feature.properties.code));
       layer.bindTooltip(officialRound===1?officialFirstRoundTooltip(feature.properties,result):officialSecondRoundTooltip(feature.properties,winner),{sticky:true,direction:'top',offset:[0,-5]});
-      layer.on('mouseover',()=>{if(districtKey(feature)!==selectedDistrictKey&&(!selectedDepartment||departmentCode(feature)===selectedDepartment))layer.setStyle({weight:1.35,color:'#241f18',fillOpacity:1})});
+      layer.on('mouseover',()=>{if(districtKey(feature)!==selectedDistrictKey&&(!selectedDepartment||departmentCode(feature)===selectedDepartment))layer.setStyle({weight:1.35,color:'#241f18'})});
       layer.on('mouseout',()=>applyDepartmentStyles(currentLayer));
       layer.on('click',e=>handleDistrictClick(e,feature));
     }
@@ -300,7 +300,7 @@ function applyDepartmentStyles(layer){
     let color=p.bloc==='unknown'?'#ded4bd':family(p.bloc).color;
     if(proposalVisible&&layer===proposalLayer){const available=proposalRound===2?p.round2?.estimated:p.estimated;if(!available)color='#ded4bd'}
     const selected=districtKey(item.feature)===selectedDistrictKey;
-    item.setStyle({color:selected?'#174f59':(dim?'#928c7e':'#504735'),weight:selected?2.2:(dim?.45:.52),opacity:dim&&!selected?.65:1,fillColor:selected?'#9dd8d1':(dim?'#b9b4a9':color),fillOpacity:selected?.82:(dim?.6:.94)});
+    item.setStyle({color:selected?'#174f59':(dim?'#928c7e':'#504735'),weight:selected?2.2:(dim?.45:.52),opacity:dim&&!selected?.65:1,fillColor:dim?'#b9b4a9':color,fillOpacity:dim?.6:.94});
     if(selected)item.bringToFront();
     if(item._path)item._path.style.fill='';
   });
