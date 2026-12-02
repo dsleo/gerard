@@ -13,6 +13,7 @@ const FAMILY_DEFS=[
 const FAMILY_BY_GROUP=new Map(FAMILY_DEFS.flatMap(f=>f.groups.map(g=>[g,f])));
 const FAMILY_BY_BLOC=new Map([['lfi',FAMILY_DEFS[0]],['left',FAMILY_DEFS[1]],['centre',FAMILY_DEFS[2]],['right',FAMILY_DEFS[3]],['far_right',FAMILY_DEFS[4]],['other',FAMILY_DEFS[6]]]);
 let CURRENT=null,ELECTION=null,HEMICYCLE_LAYOUT=null,PROJECTION=null,PARTISAN=null,PARTISAN_DISPLAY=null,DEPARTMENT_DISTANCES=null,distancePromise=null,viewMode='current',partisanChoice=0,map,currentLayer=null,proposalLayer=null,proposalVisible=false,officialRound=2,proposalRound=2,cache={},toastTimer,proposalTransitionTimer,assemblyView="projected",assemblyGroups=new Map(),selectedDepartment="",departments=[],activeDepartmentOption=-1;
+let selectedDistrictKey='';
 let guidedTourActive=false,guidedTourStep=0,guidedTourFrame=0,guidedTourReturnFocus=null;
 const GUIDED_TOUR_STEPS=[
   {target:'#map',title:'Commencez par la carte',description:'Chaque contour est une circonscription. Sa couleur montre le résultat du tour sélectionné. Cliquez sur une circonscription pour en voir le détail.'},
@@ -43,7 +44,7 @@ function paintCurrent(features,fit){
     onEachFeature:(feature,layer)=>{
       const result=officialFirstRoundFor(feature.properties),winner=ELECTION.byCode.get(String(feature.properties.code));
       layer.bindTooltip(officialRound===1?officialFirstRoundTooltip(feature.properties,result):officialSecondRoundTooltip(feature.properties,winner),{sticky:true,direction:'top',offset:[0,-5]});
-      layer.on('mouseover',()=>{if(!selectedDepartment||departmentCode(feature)===selectedDepartment)layer.setStyle({weight:1.35,color:'#241f18',fillOpacity:1})});
+      layer.on('mouseover',()=>{if(districtKey(feature)!==selectedDistrictKey&&(!selectedDepartment||departmentCode(feature)===selectedDepartment))layer.setStyle({weight:1.35,color:'#241f18',fillOpacity:1})});
       layer.on('mouseout',()=>applyDepartmentStyles(currentLayer));
       layer.on('click',e=>handleDistrictClick(e,feature));
     }
@@ -285,6 +286,7 @@ function loadDepartmentMapNote(){
   ensureDepartmentDistances().then(()=>{renderDepartmentMapNote();renderDepartmentDistanceCard()}).catch(error=>{console.error(error);renderDepartmentDistanceCard(true);if(selectedDepartment)$('#map-distance-department-score').textContent='Classement indisponible'});
 }
 function departmentCode(feature){return String(feature.properties.department||feature.properties.dept||'')}
+function districtKey(feature){const p=feature.properties||{};return String(p.code||`${departmentCode(feature)}-${p.district_number??p.district??p.label??''}`)}
 function normalizeDepartment(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr')}
 function populateDepartments(){
   const names=new Map(CURRENT.features.filter(metro).map(f=>[departmentCode(f),f.properties.department_name||departmentCode(f)]));
@@ -297,7 +299,9 @@ function applyDepartmentStyles(layer){
     const p=item.feature.properties,dim=selectedDepartment&&departmentCode(item.feature)!==selectedDepartment;
     let color=p.bloc==='unknown'?'#ded4bd':family(p.bloc).color;
     if(proposalVisible&&layer===proposalLayer){const available=proposalRound===2?p.round2?.estimated:p.estimated;if(!available)color='#ded4bd'}
-    item.setStyle({color:dim?'#928c7e':'#504735',weight:dim?.45:.52,opacity:dim?.65:1,fillColor:dim?'#b9b4a9':color,fillOpacity:dim?.6:.94});
+    const selected=districtKey(item.feature)===selectedDistrictKey;
+    item.setStyle({color:selected?'#174f59':(dim?'#928c7e':'#504735'),weight:selected?2.2:(dim?.45:.52),opacity:dim&&!selected?.65:1,fillColor:selected?'#9dd8d1':(dim?'#b9b4a9':color),fillOpacity:selected?.82:(dim?.6:.94)});
+    if(selected)item.bringToFront();
     if(item._path)item._path.style.fill='';
   });
   addHatches(layer);
@@ -318,7 +322,7 @@ function renderDepartmentOptions(){
 }
 function selectDepartment(item){
   const keepSearchOpen=guidedTourActive&&guidedTourStep===4;
-  selectedDepartment=item.code;$('#department-query').value=item.name+' ('+item.code+')';$('#department-clear').hidden=false;$('#department-toggle').classList.add('has-selection');closeDepartmentPanel();
+  selectedDepartment=item.code;selectedDistrictKey='';$('#department-query').value=item.name+' ('+item.code+')';$('#department-clear').hidden=false;$('#department-toggle').classList.add('has-selection');closeDepartmentPanel();
   if(keepSearchOpen){$('#department-panel').hidden=false;$('#department-toggle').setAttribute('aria-expanded','true')}
   $('#department-toggle').focus({preventScroll:true});
   applyDepartmentStyles(proposalVisible?proposalLayer:currentLayer);
@@ -336,6 +340,8 @@ function clearDepartment(){
 function handleDistrictClick(event,feature){
   L.DomEvent.stopPropagation(event);
   if(selectedDepartment&&departmentCode(feature)!==selectedDepartment)clearDepartment();
+  selectedDistrictKey=districtKey(feature);
+  applyDepartmentStyles(proposalVisible?proposalLayer:currentLayer);
 }
 function closeDepartmentPanel(){closeDepartmentOptions();$('#department-panel').hidden=true;$('#department-toggle').setAttribute('aria-expanded','false')}
 function bindDepartmentSearch(){
@@ -354,12 +360,12 @@ function bindDepartmentSearch(){
   });
   $('#department-clear').addEventListener('click',clearDepartment);
   document.addEventListener('pointerdown',event=>{if(!$('#department-search').contains(event.target))closeDepartmentPanel()});
-  map.on('click',()=>{if(selectedDepartment)clearDepartment()});
+  map.on('click',()=>{if(selectedDepartment)clearDepartment();if(selectedDistrictKey){selectedDistrictKey='';applyDepartmentStyles(proposalVisible?proposalLayer:currentLayer)}});
 }
 async function start(){
   try{
     if(typeof L==='undefined')throw Error('Leaflet indisponible');
-    map=L.map('map',{zoomControl:false,attributionControl:false,scrollWheelZoom:false,doubleClickZoom:false,zoomSnap:.25,zoomDelta:.25});
+    map=L.map('map',{zoomControl:false,attributionControl:false,scrollWheelZoom:true,doubleClickZoom:false,zoomSnap:.25,zoomDelta:.25});
     const [snapshot,election]=await Promise.all([load('current-assembly.js'),load('election-2024.js')]);
     CURRENT=snapshot;ELECTION=election;
     const blocs={extreme_gauche:'lfi',gauche:'left',centre:'centre',droite:'right',rn:'far_right',autres:'other'};
